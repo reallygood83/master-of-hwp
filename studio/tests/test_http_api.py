@@ -106,6 +106,49 @@ def test_api_structure_rejects_unknown_document_id(studio_server: tuple[str, int
     assert resp["ok"] is False
 
 
+def test_api_key_helper_strips_and_rejects_non_strings() -> None:
+    from master_of_hwp_studio.server import _api_key_from
+
+    assert _api_key_from({"api_key": "  sk-test  "}) == "sk-test"
+    assert _api_key_from({"api_key": "   "}) is None
+    assert _api_key_from({"api_key": 123}) is None
+    assert _api_key_from({}) is None
+
+
+@pytest.mark.skipif(not HWPX_SAMPLE.exists(), reason="HWPX sample missing")
+def test_api_status_reports_byok_support(studio_server: tuple[str, int]) -> None:
+    host, port = studio_server
+    payload = _get_json(host, port, "/api/status")
+    assert payload["ok"] is True
+    assert payload["data"]["byok"] is True
+
+
+@pytest.mark.skipif(not HWPX_SAMPLE.exists(), reason="HWPX sample missing")
+def test_ai_preview_accepts_api_key_without_echoing_it(
+    studio_server: tuple[str, int],
+) -> None:
+    """A user-supplied (BYOK) key must be accepted and never echoed back.
+
+    With a bogus key (or the SDK not installed) the server falls back to
+    the deterministic rule-based edit, so the request still succeeds.
+    """
+    host, port = studio_server
+    resp = _post_json(
+        host,
+        port,
+        "/api/ai/preview",
+        {
+            "provider": "claude",
+            "api_key": "sk-bogus-test-key-1234",
+            "instruction": "격식체로 바꿔줘",
+            "task_type": "rewrite",
+            "original": "테스트 문장입니다.",
+        },
+    )
+    assert resp["ok"] is True
+    assert "sk-bogus-test-key-1234" not in json.dumps(resp)
+
+
 @pytest.mark.skipif(not HWPX_SAMPLE.exists(), reason="HWPX sample missing")
 def test_api_save_writes_file(studio_server: tuple[str, int], tmp_path: Path) -> None:
     host, port = studio_server

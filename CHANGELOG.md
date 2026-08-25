@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## master-of-hwp-studio [0.9.0] - 2026-08-25
+
+### Added
+
+- **BYOK (Bring Your Own Key)** — users can now enter a personal Anthropic or
+  OpenAI API key in the web UI (🔑 button next to the model selector). The key
+  is stored only in the browser (`localStorage`), sent per AI request, used for
+  that request only, and never stored or logged by the server. This removes the
+  need for a local CLI install or server-side environment variables, and is the
+  first building block for hosted (SaaS-style) deployments where each user
+  brings their own key.
+- `/api/status` now reports `byok: true` so clients can detect per-request key
+  support.
+- `/api/ai/preview` and `/api/ai/preview-selection` accept an optional
+  `api_key` field. When present, the API provider (Anthropic/OpenAI) is used
+  directly with that key, bypassing CLI discovery.
+
+### Notes
+
+- Provider resolution order per request: user-supplied key → CLI subscription
+  (`claude`/`codex`, incl. WSL bridge) → server env vars → rule-based fallback.
+
 ## master-of-hwp-studio [0.8.3] - 2026-04-23
 
 ### Changed (documentation correction only)

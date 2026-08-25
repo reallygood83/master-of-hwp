@@ -217,6 +217,9 @@ def _handle_status() -> dict[str, Any]:
             "integration": {"data": {"ready": True}},
             "providers": providers or ["claude", "codex"],
             "provider_sources": provider_sources,
+            # BYOK: clients may send a per-request `api_key` on /api/ai/*
+            # endpoints; it is used for that request only and never stored.
+            "byok": True,
             "editor_url": "http://127.0.0.1:7700/",
         },
     }
@@ -371,6 +374,7 @@ def _handle_ai_preview(body: dict[str, Any]) -> dict[str, Any]:
     paragraph_index = _as_int(body.get("paragraph_index"))
     task_type = str(body.get("task_type", "rewrite"))
     provider_key = str(body.get("provider", "claude"))
+    api_key = _api_key_from(body)
 
     target_text = ""
     if document_id and paragraph_index is not None:
@@ -399,6 +403,7 @@ def _handle_ai_preview(body: dict[str, Any]) -> dict[str, Any]:
             provider_key=provider_key,
             instruction=instruction,
             original=target_text,
+            api_key=api_key,
         )
         if table is not None:
             return {
@@ -421,6 +426,7 @@ def _handle_ai_preview(body: dict[str, Any]) -> dict[str, Any]:
         original=target_text,
         instruction=instruction,
         attachments=_attachments_from(body),
+        api_key=api_key,
     )
     return {
         "ok": True,
@@ -442,6 +448,7 @@ def _handle_ai_preview_selection(body: dict[str, Any]) -> dict[str, Any]:
     selection = body.get("selection") or {}
     task_type = str(body.get("task_type", "rewrite"))
     provider_key = str(body.get("provider", "claude"))
+    api_key = _api_key_from(body)
     session = _registry.get(document_id)
     if session is None:
         return {"ok": False, "message": "Unknown document_id"}
@@ -454,6 +461,7 @@ def _handle_ai_preview_selection(body: dict[str, Any]) -> dict[str, Any]:
             provider_key=provider_key,
             instruction=instruction,
             original=selected_text,
+            api_key=api_key,
         )
         if table is not None:
             return {
@@ -475,6 +483,7 @@ def _handle_ai_preview_selection(body: dict[str, Any]) -> dict[str, Any]:
         original=selected_text,
         instruction=instruction,
         attachments=_attachments_from(body),
+        api_key=api_key,
     )
     return {
         "ok": True,
@@ -584,11 +593,12 @@ def _generate_edit_content(
     original: str,
     instruction: str,
     attachments: list[str] | None = None,
+    api_key: str | None = None,
 ) -> str:
     """Return new paragraph text using the selected provider, or a
     deterministic rule-based fallback if no API key / provider is available.
     """
-    provider = _build_provider(provider_key)
+    provider = _build_provider(provider_key, api_key=api_key)
     system_prompt = (
         "You are a helpful HWP document editor assistant. "
         "Return ONLY the rewritten text, no explanations, no quotes. "
@@ -622,6 +632,7 @@ def _generate_table_content(
     provider_key: str,
     instruction: str,
     original: str = "",
+    api_key: str | None = None,
 ) -> dict[str, Any] | None:
     """Ask the LLM for a 2D cell array and return {rows, cols, cells}.
 
@@ -629,7 +640,7 @@ def _generate_table_content(
     prompt so the LLM reorganizes THAT content into a table instead of
     inventing a generic placeholder (e.g. a multiplication-table header).
     """
-    provider = _build_provider(provider_key)
+    provider = _build_provider(provider_key, api_key=api_key)
     if provider is None:
         return None
 
@@ -696,7 +707,20 @@ def _rule_based_edit(task_type: str, original: str, instruction: str) -> str:
     return original + suffix
 
 
-def _build_provider(provider_key: str) -> Any:
+def _api_key_from(body: dict[str, Any]) -> str | None:
+    """Extract a user-supplied (BYOK) API key from a request body.
+
+    The key is used for the current request only. It must never be
+    logged, stored, or echoed back in a response payload.
+    """
+    raw = body.get("api_key")
+    if not isinstance(raw, str):
+        return None
+    stripped = raw.strip()
+    return stripped or None
+
+
+def _build_provider(provider_key: str, api_key: str | None = None) -> Any:
     """Instantiate an LLMProvider for the given key, or return None.
 
     Preference order per provider name:
@@ -705,8 +729,19 @@ def _build_provider(provider_key: str) -> Any:
 
     CLI path is preferred because it leverages the user's existing
     subscription (no API key configuration required).
+
+    When the request carries a user-supplied `api_key` (BYOK), the API
+    provider is built directly with that key — no server-side env var or
+    local CLI is required. This is what makes a hosted/SaaS deployment
+    possible: each user brings their own key per request.
     """
     key = provider_key.lower().strip()
+    if api_key:
+        if key in {"claude", "claude-code", "anthropic"}:
+            return _build_anthropic(api_key)
+        if key in {"codex", "openai", "gpt", "codex-cli"}:
+            return _build_openai(api_key)
+        return _build_anthropic(api_key) or _build_openai(api_key)
     if key in {"claude", "claude-code", "anthropic"}:
         return _build_claude_cli() or _build_anthropic()
     if key in {"codex", "openai", "gpt", "codex-cli"}:
@@ -733,24 +768,24 @@ def _build_codex_cli() -> Any:
         return None
 
 
-def _build_anthropic() -> Any:
-    if not os.environ.get("ANTHROPIC_API_KEY"):
+def _build_anthropic(api_key: str | None = None) -> Any:
+    if not api_key and not os.environ.get("ANTHROPIC_API_KEY"):
         return None
     try:
         from master_of_hwp.ai.providers import AnthropicProvider
 
-        return AnthropicProvider()
+        return AnthropicProvider(api_key=api_key)
     except Exception:  # noqa: BLE001
         return None
 
 
-def _build_openai() -> Any:
-    if not os.environ.get("OPENAI_API_KEY"):
+def _build_openai(api_key: str | None = None) -> Any:
+    if not api_key and not os.environ.get("OPENAI_API_KEY"):
         return None
     try:
         from master_of_hwp.ai.providers import OpenAIProvider
 
-        return OpenAIProvider()
+        return OpenAIProvider(api_key=api_key)
     except Exception:  # noqa: BLE001
         return None
 
