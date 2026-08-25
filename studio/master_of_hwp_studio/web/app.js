@@ -2,6 +2,36 @@
  * Chat-driven workflow. Left: real rhwp editor. Right: AI provider panel.
  */
 
+// ---------- Session token (auth) --------------------------------------------
+// The CLI opens the browser at /?token=... — capture it once, keep it in
+// sessionStorage, strip it from the visible URL, and send it on every API
+// call. The server rejects /api/* requests without it (CSRF protection).
+
+const AUTH_TOKEN_KEY = 'mohwp_session_token';
+
+function bootstrapSessionToken() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get('token');
+    if (fromUrl) {
+      sessionStorage.setItem(AUTH_TOKEN_KEY, fromUrl);
+      params.delete('token');
+      const query = params.toString();
+      const clean = window.location.pathname + (query ? `?${query}` : '') + window.location.hash;
+      window.history.replaceState(null, '', clean);
+    }
+    return sessionStorage.getItem(AUTH_TOKEN_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+const sessionToken = bootstrapSessionToken();
+
+function authHeaders() {
+  return sessionToken ? { 'X-Mohwp-Token': sessionToken } : {};
+}
+
 const state = {
   documentId: '',
   path: '',
@@ -49,9 +79,15 @@ async function api(path, body) {
   try {
     const res = await fetch(path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify(body || {}),
     });
+    if (res.status === 401) {
+      return {
+        ok: false,
+        message: '세션 토큰이 없거나 만료됐습니다. 터미널에 표시된 ?token= 이 포함된 주소로 다시 접속해 주세요.',
+      };
+    }
     return await res.json();
   } catch (err) {
     return { ok: false, message: String(err) };
@@ -62,9 +98,86 @@ function currentProvider() {
   return els.providerSelect?.value || 'claude';
 }
 
+// ---------- BYOK (개인 API 키) ----------------------------------------------
+// 키는 브라우저 localStorage 에만 저장하고, AI 요청에만 실어 보낸다.
+// 서버는 요청 처리 후 키를 저장하지 않는다 (server.py `_api_key_from` 참고).
+
+const API_KEY_STORAGE = { claude: 'mohwp_api_key_anthropic', codex: 'mohwp_api_key_openai' };
+
+function apiKeyStorageId(provider) {
+  return API_KEY_STORAGE[provider] || API_KEY_STORAGE.claude;
+}
+
+function currentApiKey() {
+  try {
+    return localStorage.getItem(apiKeyStorageId(currentProvider())) || '';
+  } catch {
+    return '';
+  }
+}
+
+function maskApiKey(key) {
+  if (!key) return '';
+  if (key.length <= 8) return '••••';
+  return `${key.slice(0, 6)}…${key.slice(-4)}`;
+}
+
+function renderApiKeyStatus() {
+  const statusEl = $('apiKeyStatus');
+  if (!statusEl) return;
+  const key = currentApiKey();
+  const providerLabel = currentProvider() === 'codex' ? 'OpenAI' : 'Anthropic';
+  if (key) {
+    statusEl.textContent = `✅ ${providerLabel} 키 저장됨 (${maskApiKey(key)}) — AI 요청에 사용됩니다.`;
+    statusEl.classList.add('has-key');
+  } else {
+    statusEl.textContent = `${providerLabel} 키 없음 — CLI/서버 설정이 있으면 그쪽을 사용합니다.`;
+    statusEl.classList.remove('has-key');
+  }
+}
+
+function setupApiKeyPanel() {
+  const btn = $('apiKeyBtn');
+  const panel = $('apiKeyPanel');
+  const input = $('apiKeyInput');
+  const saveBtn = $('apiKeySave');
+  const clearBtn = $('apiKeyClear');
+  if (!btn || !panel || !input || !saveBtn || !clearBtn) return;
+
+  btn.addEventListener('click', () => {
+    panel.classList.toggle('hidden');
+    if (!panel.classList.contains('hidden')) {
+      renderApiKeyStatus();
+      input.focus();
+    }
+  });
+  saveBtn.addEventListener('click', () => {
+    const key = input.value.trim();
+    if (!key) return;
+    try {
+      localStorage.setItem(apiKeyStorageId(currentProvider()), key);
+    } catch {
+      /* private 모드 등 저장 불가 환경 — 이번 세션 입력값은 못 남긴다 */
+    }
+    input.value = '';
+    renderApiKeyStatus();
+  });
+  clearBtn.addEventListener('click', () => {
+    try {
+      localStorage.removeItem(apiKeyStorageId(currentProvider()));
+    } catch {
+      /* noop */
+    }
+    input.value = '';
+    renderApiKeyStatus();
+  });
+  els.providerSelect?.addEventListener('change', renderApiKeyStatus);
+  renderApiKeyStatus();
+}
+
 async function getStatus() {
   try {
-    const res = await fetch('/api/status');
+    const res = await fetch('/api/status', { headers: authHeaders() });
     const payload = await res.json();
     const ready = Boolean(payload.integration?.data?.ready);
     els.statusDot.classList.toggle('on', ready);
@@ -239,6 +352,7 @@ async function runBlankGenerate(text) {
 
   const res = await api('/api/ai/preview', {
     provider,
+    api_key: currentApiKey() || undefined,
     instruction: text,
     task_type: 'insert',
     original: selectedText,
@@ -842,9 +956,11 @@ async function handleChat(text) {
   const thinking = addBubble('ai', `${provider} 생각 중...`);
   const endpoint = selectionMode ? '/api/ai/preview-selection' : '/api/ai/preview';
   const attachments = state.attachments || [];
+  const apiKey = currentApiKey() || undefined;
   const payload = selectionMode
     ? {
         provider,
+        api_key: apiKey,
         document_id: state.documentId,
         selection: state.selection,
         task_type: taskType,
@@ -853,6 +969,7 @@ async function handleChat(text) {
       }
     : {
         provider,
+        api_key: apiKey,
         document_id: state.documentId,
         paragraph_index: intent.paragraphIndex,
         task_type: taskType,
@@ -1215,6 +1332,7 @@ if (templatesBtn && templatesModal && templatesClose) {
   templateSaveCurrentBtn?.addEventListener('click', saveCurrentAsTemplate);
   document.getElementById('templateSaveFromFileBtn')?.addEventListener('click', saveFromFileAsTemplate);
 }
+setupApiKeyPanel();
 els.modalClose.addEventListener('click', closeModal);
 els.modal.addEventListener('click', (e) => { if (e.target === els.modal) closeModal(); });
 els.saveBtn.addEventListener('click', () => saveDocument());
