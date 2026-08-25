@@ -61,7 +61,12 @@ def run_desktop(
             "desktop 실행에는 pywebview가 필요합니다. `pip install .[desktop]`를 실행하세요."
         ) from exc
 
-    studio_server = run_studio_server("127.0.0.1", _find_free_port(port))
+    editor_port = _find_free_port(editor_port)
+    studio_server = run_studio_server(
+        "127.0.0.1",
+        _find_free_port(port),
+        editor_port=editor_port,
+    )
     editor_server: ThreadingHTTPServer | None = None
     stopped = False
 

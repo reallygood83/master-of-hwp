@@ -67,6 +67,19 @@ def test_api_status_returns_ok(studio_server: tuple[str, int]) -> None:
     assert data["integration"]["data"]["ready"] is True
 
 
+def test_api_status_reports_editor_port() -> None:
+    server = run_studio_server("127.0.0.1", 0, editor_port=8123)
+    host, port = server.server_address[:2]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        payload = _get_json(str(host), int(port), "/api/status")
+        assert payload["data"]["editor_url"] == "http://127.0.0.1:8123/"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 @pytest.mark.skipif(not HWPX_SAMPLE.exists(), reason="HWPX sample missing")
 def test_api_browse_lists_sample_directory(studio_server: tuple[str, int]) -> None:
     host, port = studio_server

@@ -66,6 +66,10 @@ async function getStatus() {
   try {
     const res = await fetch('/api/status');
     const payload = await res.json();
+    const editorUrl = payload?.data?.editor_url;
+    if (editorUrl && els.editorFrame.getAttribute('src') !== editorUrl) {
+      els.editorFrame.src = editorUrl;
+    }
     const ready = Boolean(payload.integration?.data?.ready);
     els.statusDot.classList.toggle('on', ready);
     els.statusDot.classList.toggle('off', !ready);

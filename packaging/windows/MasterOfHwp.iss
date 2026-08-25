@@ -4,7 +4,7 @@
 #define MyAppExeName "MasterOfHwp.exe"
 
 [Setup]
-AppId={{D0BB5A4E-8B67-4C8E-9D8F-4C5C73D8E2E7}
+AppId={{D0BB5A4E-8B67-4C8E-9D8F-4C5C73D8E2E7}}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}

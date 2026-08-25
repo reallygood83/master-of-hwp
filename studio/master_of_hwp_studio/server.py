@@ -28,6 +28,11 @@ from master_of_hwp import HwpDocument
 
 STATIC_FILES = {"/", "/index.html", "/app.css", "/app.js"}
 ALLOWED_EXTENSIONS = {".hwp", ".hwpx", ".txt", ".md"}
+DEFAULT_EDITOR_URL = "http://127.0.0.1:7700/"
+
+
+class StudioServer(ThreadingHTTPServer):
+    editor_url: str
 
 
 @dataclass
@@ -97,7 +102,8 @@ class StudioHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802 — BaseHTTPRequestHandler API
         parsed = urlparse(self.path)
         if parsed.path == "/api/status":
-            self._send_json(_handle_status())
+            editor_url = str(getattr(self.server, "editor_url", DEFAULT_EDITOR_URL))
+            self._send_json(_handle_status(editor_url=editor_url))
             return
         if parsed.path in STATIC_FILES:
             self._serve_static(parsed.path)
@@ -193,7 +199,7 @@ class StudioHandler(BaseHTTPRequestHandler):
 # ---------- endpoint implementations ----------------------------------------
 
 
-def _handle_status() -> dict[str, Any]:
+def _handle_status(editor_url: str = DEFAULT_EDITOR_URL) -> dict[str, Any]:
     import shutil
 
     providers: list[str] = []
@@ -217,7 +223,7 @@ def _handle_status() -> dict[str, Any]:
             "integration": {"data": {"ready": True}},
             "providers": providers or ["claude", "codex"],
             "provider_sources": provider_sources,
-            "editor_url": "http://127.0.0.1:7700/",
+            "editor_url": editor_url,
         },
     }
 
@@ -953,8 +959,10 @@ _POST_ROUTES: dict[str, Any] = {
 }
 
 
-def run(host: str, port: int) -> ThreadingHTTPServer:
+def run(host: str, port: int, editor_port: int = 7700) -> StudioServer:
     """Create and return the HTTP server; caller is responsible for
     `serve_forever()`.
     """
-    return ThreadingHTTPServer((host, port), StudioHandler)
+    server = StudioServer((host, port), StudioHandler)
+    server.editor_url = f"http://127.0.0.1:{editor_port}/"
+    return server
