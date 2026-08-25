@@ -1,0 +1,55 @@
+name: Build desktop installers
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/build-installers.yml"
+      - "packaging/**"
+      - "studio/**"
+      - "master_of_hwp/**"
+      - "pyproject.toml"
+
+permissions:
+  contents: read
+
+jobs:
+  macos-app:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install packaging dependencies
+        run: python -m pip install -e . -e "studio[desktop]" pyinstaller
+      - name: Build macOS app
+        run: ./packaging/build_macos_app.sh build
+      - name: Verify macOS bundle
+        run: codesign --verify --deep --strict --verbose=2 dist/MasterOfHwp.app
+      - name: Upload macOS app
+        uses: actions/upload-artifact@v4
+        with:
+          name: MasterOfHwp-macOS
+          path: dist/MasterOfHwp.app
+
+  windows-installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install packaging dependencies
+        run: python -m pip install -e . -e "studio[desktop]" pyinstaller
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --no-progress --yes
+      - name: Build and smoke-test Windows installer
+        shell: pwsh
+        run: .\packaging\build_windows.ps1 -Verify
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: MasterOfHwp-Windows
+          path: dist/MasterOfHwp-Setup.exe
