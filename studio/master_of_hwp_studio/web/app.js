@@ -2,6 +2,36 @@
  * Chat-driven workflow. Left: real rhwp editor. Right: AI provider panel.
  */
 
+// ---------- Session token (auth) --------------------------------------------
+// The CLI opens the browser at /?token=... — capture it once, keep it in
+// sessionStorage, strip it from the visible URL, and send it on every API
+// call. The server rejects /api/* requests without it (CSRF protection).
+
+const AUTH_TOKEN_KEY = 'mohwp_session_token';
+
+function bootstrapSessionToken() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get('token');
+    if (fromUrl) {
+      sessionStorage.setItem(AUTH_TOKEN_KEY, fromUrl);
+      params.delete('token');
+      const query = params.toString();
+      const clean = window.location.pathname + (query ? `?${query}` : '') + window.location.hash;
+      window.history.replaceState(null, '', clean);
+    }
+    return sessionStorage.getItem(AUTH_TOKEN_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+const sessionToken = bootstrapSessionToken();
+
+function authHeaders() {
+  return sessionToken ? { 'X-Mohwp-Token': sessionToken } : {};
+}
+
 const state = {
   documentId: '',
   path: '',
@@ -49,9 +79,15 @@ async function api(path, body) {
   try {
     const res = await fetch(path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify(body || {}),
     });
+    if (res.status === 401) {
+      return {
+        ok: false,
+        message: '세션 토큰이 없거나 만료됐습니다. 터미널에 표시된 ?token= 이 포함된 주소로 다시 접속해 주세요.',
+      };
+    }
     return await res.json();
   } catch (err) {
     return { ok: false, message: String(err) };
@@ -141,7 +177,7 @@ function setupApiKeyPanel() {
 
 async function getStatus() {
   try {
-    const res = await fetch('/api/status');
+    const res = await fetch('/api/status', { headers: authHeaders() });
     const payload = await res.json();
     const ready = Boolean(payload.integration?.data?.ready);
     els.statusDot.classList.toggle('on', ready);

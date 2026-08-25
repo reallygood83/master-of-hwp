@@ -38,7 +38,10 @@ def studio(port: int, editor_port: int, open_browser: bool, with_editor: bool) -
     server = run_studio_server("127.0.0.1", actual_port)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    url = f"http://127.0.0.1:{actual_port}"
+    # The session token gates every /api/* call; hand it to the browser
+    # via the URL so the web UI can authenticate itself.
+    token = getattr(server, "auth_token", "")
+    url = f"http://127.0.0.1:{actual_port}/?token={token}"
 
     editor_server = None
     editor_status = "disabled"
@@ -57,6 +60,10 @@ def studio(port: int, editor_port: int, open_browser: bool, with_editor: bool) -
                 editor_status = "external"  # Something already on port 7700; assume it's rhwp.
 
     click.echo(f"master-of-hwp Studio: {url}")
+    click.echo(
+        "                      (주소의 ?token= 은 이 세션의 접속 열쇠입니다 — "
+        "새 탭에서 열 때도 이 주소를 사용하세요)"
+    )
     if editor_status == "bundled":
         click.echo(f"rhwp editor:          http://127.0.0.1:{editor_port} (bundled)")
     elif editor_status == "external":

@@ -22,6 +22,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `api_key` field. When present, the API provider (Anthropic/OpenAI) is used
   directly with that key, bypassing CLI discovery.
 
+### Security
+
+- **Session token authentication** — every `/api/*` request now requires an
+  `X-Mohwp-Token` header. The token is generated at server start, embedded in
+  the `?token=...` URL the CLI opens/prints, captured once by the web app
+  (sessionStorage) and stripped from the visible URL. This closes the
+  CSRF-style hole where any web page could call `http://localhost:<port>/api/*`
+  (browse the filesystem, read documents, or spend the user's AI quota).
+- **Origin verification** — browser requests with a non-loopback `Origin`
+  header are rejected with 403 even if they carry a valid token
+  (defense in depth).
+- Static assets (`/`, `app.js`, `app.css`) remain unauthenticated so the app
+  itself can load; only the API is gated.
+
 ### Notes
 
 - Provider resolution order per request: user-supplied key → CLI subscription

@@ -15,6 +15,7 @@ import binascii
 import contextlib
 import json
 import os
+import secrets
 import uuid
 from dataclasses import dataclass
 from http import HTTPStatus
@@ -28,6 +29,15 @@ from master_of_hwp import HwpDocument
 
 STATIC_FILES = {"/", "/index.html", "/app.css", "/app.js"}
 ALLOWED_EXTENSIONS = {".hwp", ".hwpx", ".txt", ".md"}
+
+AUTH_TOKEN_HEADER = "X-Mohwp-Token"
+
+# Session auth token. Set by `run()` at server start; every /api/* request
+# must carry it in the AUTH_TOKEN_HEADER header. This blocks CSRF-style
+# calls from other web pages: the token is only handed to the browser via
+# the `?token=` URL the CLI prints/opens, so a third-party origin cannot
+# know it.
+_auth_token: str | None = None
 
 
 @dataclass
@@ -97,6 +107,8 @@ class StudioHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802 — BaseHTTPRequestHandler API
         parsed = urlparse(self.path)
         if parsed.path == "/api/status":
+            if not self._authorize():
+                return
             self._send_json(_handle_status())
             return
         if parsed.path in STATIC_FILES:
@@ -109,6 +121,8 @@ class StudioHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
+        if not self._authorize():
+            return
         body = self._read_json_body()
         if body is None:
             self._send_json(
@@ -133,6 +147,46 @@ class StudioHandler(BaseHTTPRequestHandler):
         self._send_json(payload)
 
     # ---------- helpers -----------------------------------------------------
+
+    def _authorize(self) -> bool:
+        """Validate the Origin header and session token on API requests.
+
+        Two independent gates:
+        1. Origin — when a browser sends an Origin header it must be a
+           loopback origin. Non-browser clients (curl, tests) usually omit
+           the header; they still have to pass the token gate.
+        2. Token — the request must carry the session token issued at
+           server start in the `X-Mohwp-Token` header.
+
+        Sends the error response itself and returns False when rejected.
+        """
+        origin = self.headers.get("Origin")
+        if origin and not _origin_allowed(origin):
+            self._send_json(
+                {
+                    "ok": False,
+                    "error_code": "forbidden_origin",
+                    "message": "Cross-origin requests are not allowed.",
+                },
+                status=HTTPStatus.FORBIDDEN,
+            )
+            return False
+        supplied = self.headers.get(AUTH_TOKEN_HEADER, "")
+        if _auth_token is None or not secrets.compare_digest(supplied, _auth_token):
+            self._send_json(
+                {
+                    "ok": False,
+                    "error_code": "unauthorized",
+                    "message": (
+                        "Missing or invalid session token. "
+                        "Open the Studio via the URL printed in the terminal "
+                        "(it contains ?token=...)."
+                    ),
+                },
+                status=HTTPStatus.UNAUTHORIZED,
+            )
+            return False
+        return True
 
     def log_message(self, format: str, *args: object) -> None:  # noqa: A002
         """Quieter logging — only log errors."""
@@ -988,8 +1042,35 @@ _POST_ROUTES: dict[str, Any] = {
 }
 
 
-def run(host: str, port: int) -> ThreadingHTTPServer:
+def _origin_allowed(origin: str) -> bool:
+    """Accept only loopback web origins (any port).
+
+    The Studio UI is always served from 127.0.0.1/localhost; a request
+    whose Origin is some other website is a cross-site attempt and must
+    be rejected regardless of the token outcome.
+    """
+    parsed = urlparse(origin)
+    return parsed.scheme in {"http", "https"} and parsed.hostname in {
+        "127.0.0.1",
+        "localhost",
+        "::1",
+    }
+
+
+def run(host: str, port: int, auth_token: str | None = None) -> ThreadingHTTPServer:
     """Create and return the HTTP server; caller is responsible for
     `serve_forever()`.
+
+    Args:
+        host: Interface to bind.
+        port: TCP port (0 picks an ephemeral port).
+        auth_token: Session token required on every /api/* request via the
+            `X-Mohwp-Token` header. Generated when not supplied. The token
+            is exposed as `server.auth_token` so the caller can build the
+            `?token=...` URL handed to the browser.
     """
-    return ThreadingHTTPServer((host, port), StudioHandler)
+    global _auth_token
+    _auth_token = auth_token or secrets.token_urlsafe(32)
+    server = ThreadingHTTPServer((host, port), StudioHandler)
+    server.auth_token = _auth_token  # type: ignore[attr-defined]
+    return server
