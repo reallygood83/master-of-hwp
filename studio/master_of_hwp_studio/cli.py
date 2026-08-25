@@ -22,7 +22,7 @@ def main() -> None:
     """master-of-hwp-studio — AI-powered HWP editing."""
 
 
-@main.command()
+@main.command(help="Start Studio in the default browser.")
 @click.option("--port", default=8000, show_default=True, help="Studio web port.")
 @click.option("--editor-port", default=7700, show_default=True, help="rhwp editor port.")
 @click.option("--open-browser/--no-open-browser", default=True, show_default=True)
@@ -80,6 +80,16 @@ def studio(port: int, editor_port: int, open_browser: bool, with_editor: bool) -
         server.shutdown()
         if editor_server is not None:
             editor_server.shutdown()
+
+
+@main.command(help="Open Studio in a native desktop webview window.")
+@click.option("--port", default=8000, show_default=True, help="Studio web port.")
+@click.option("--editor-port", default=7700, show_default=True, help="rhwp editor port.")
+@click.option("--verify", is_flag=True, help="Start the desktop window briefly and exit.")
+def desktop(port: int, editor_port: int, verify: bool) -> None:
+    from master_of_hwp_studio.desktop import run_desktop
+
+    run_desktop(port=port, editor_port=editor_port, verify=verify)
 
 
 @main.command("mcp-serve")

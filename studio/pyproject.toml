@@ -23,6 +23,9 @@ dependencies = [
 mohwp = "master_of_hwp_studio.cli:main"
 
 [project.optional-dependencies]
+desktop = [
+    "pywebview>=5.4",
+]
 dev = [
     "pytest>=8.0",
     "httpx>=0.27",
