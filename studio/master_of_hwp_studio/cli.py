@@ -35,7 +35,7 @@ def main() -> None:
 def studio(port: int, editor_port: int, open_browser: bool, with_editor: bool) -> None:
     """Start the Studio HTTP server + bundled rhwp editor (WYSIWYG)."""
     actual_port = _find_free_port(port)
-    server = run_studio_server("127.0.0.1", actual_port)
+    server = run_studio_server("127.0.0.1", actual_port, editor_port=editor_port)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     url = f"http://127.0.0.1:{actual_port}"
