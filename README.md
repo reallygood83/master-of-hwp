@@ -91,6 +91,17 @@ mohwp mcp-config   # OS별 Claude Desktop 설정 경로 자동 감지해 스니�
 
 ---
 
+## 🍎 macOS 앱 설치
+
+터미널이나 Python을 설치하지 않고 사용하려면 [GitHub Releases](https://github.com/reallygood83/master-of-hwp/releases/latest)에서 macOS 앱을 내려받으세요.
+
+- `MasterOfHwp-macOS-arm64-v0.8.3.dmg`: 열고 `MasterOfHwp.app`을 응용 프로그램 폴더로 드래그
+- `MasterOfHwp-macOS-arm64-v0.8.3.zip`: 압축을 풀고 `MasterOfHwp.app`을 응용 프로그램 폴더로 이동
+
+현재 공개 빌드는 Apple Silicon(M1 이상)용입니다. 최초 실행 시 macOS 보안 경고가 나오면 앱을 우클릭해 **열기**를 선택하세요. 현재 배포본은 별도 Apple Developer ID 서명·공증 전 단계이며, 릴리스의 `SHA256SUMS.txt`로 파일 무결성을 확인할 수 있습니다.
+
+---
+
 ## ✨ 주요 기능
 
 | 기능 | 상세 |
