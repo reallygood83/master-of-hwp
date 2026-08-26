@@ -4,31 +4,72 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>한글의 달인</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23b84d35'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-size='17' fill='white'%3E한%3C/text%3E%3C/svg%3E" />
     <link rel="stylesheet" href="/app.css?v=20260422c" />
   </head>
   <body>
     <header class="topbar">
       <div class="brand">
         <span class="logo">한</span>
-        <span class="title">한글의 달인</span>
+        <div class="brand-copy">
+          <span class="brand-kicker">LOCAL DOCUMENT STUDIO</span>
+          <span class="title">한글의 달인</span>
+        </div>
         <span id="fileName" class="filename">파일 없음</span>
       </div>
-      <div class="actions">
-        <button id="helpBtn" class="btn ghost" title="사용 방법 보기">❔ 도움말</button>
-        <button id="templatesBtn" class="btn" title="템플릿 라이브러리">📋 템플릿</button>
-        <button id="newDocBtn" class="btn" title="빈 새 문서 열기">📄 새 문서</button>
-        <button id="openBtn" class="btn primary">파일 열기</button>
-        <button id="saveBtn" class="btn" disabled>저장</button>
-        <button id="saveAsBtn" class="btn ghost" disabled title="다른 이름으로 저장 (경로 직접 지정)">💾 다른 이름</button>
-        <span id="statusDot" class="dot off" title="서버 상태"></span>
+      <div class="topbar-actions">
+        <span class="workspace-label">로컬 작업 공간</span>
+        <div class="actions">
+          <button id="saveBtn" class="btn topbar-btn" disabled>저장</button>
+          <button id="saveAsBtn" class="btn ghost topbar-btn" disabled title="다른 이름으로 저장 (경로 직접 지정)">다른 이름으로</button>
+          <span class="sync-state" aria-live="polite">
+            <span id="statusDot" class="dot off" title="서버 상태"></span>
+            <span id="statusText">연결 확인 중</span>
+          </span>
+        </div>
       </div>
     </header>
 
     <main class="workspace">
+      <aside class="studio-rail" aria-label="문서 작업 공간">
+        <div class="rail-head">
+          <span class="eyebrow">WORKSPACE</span>
+          <strong>문서 작업</strong>
+          <p>파일을 열고 편집한 뒤 AI에게 다음 작업을 맡기세요.</p>
+        </div>
+
+        <div class="rail-section">
+          <span class="rail-label">시작하기</span>
+          <button id="newDocBtn" class="rail-action active" title="빈 새 문서 열기">
+            <span class="rail-icon" aria-hidden="true">＋</span>
+            <span><b>새 문서</b><small>빈 문서로 시작</small></span>
+          </button>
+          <button id="openBtn" class="rail-action" title="기존 HWP 또는 HWPX 문서 가져오기">
+            <span class="rail-icon" aria-hidden="true">↗</span>
+            <span><b>HWP/HWPX 가져오기</b><small>기존 한글 문서 불러오기</small></span>
+          </button>
+          <button id="templatesBtn" class="rail-action" title="템플릿 라이브러리 열기">
+            <span class="rail-icon" aria-hidden="true">▤</span>
+            <span><b>템플릿</b><small>자주 쓰는 양식</small></span>
+          </button>
+        </div>
+
+        <div class="rail-spacer"></div>
+
+        <div class="rail-note">
+          <span class="rail-note-mark" aria-hidden="true"></span>
+          <div><strong>로컬 우선</strong><p>파일은 이 컴퓨터 안에서 처리됩니다.</p></div>
+        </div>
+        <button id="helpBtn" class="rail-help" title="사용 방법 보기">도움말 <span aria-hidden="true">↗</span></button>
+      </aside>
+
       <section class="doc-panel">
         <div class="panel-header">
-          <span>한글의 달인</span>
-          <span id="docMeta" class="meta">—</span>
+          <div class="panel-title-group">
+            <span class="panel-kicker">DOCUMENT</span>
+            <span class="panel-title">문서 편집</span>
+          </div>
+          <span id="docMeta" class="meta">새 문서 · 1쪽</span>
         </div>
         <div class="editor-wrap">
           <iframe id="editorFrame" class="editor-frame" src="about:blank"></iframe>
@@ -37,12 +78,17 @@
 
       <section class="chat-panel">
         <div class="panel-header">
-          <span>AI 작업 패널</span>
-          <span id="selInfo" class="meta">선택된 문단 없음</span>
-          <button id="newChatBtn" class="btn ghost" title="새 대화 열기 (대화 내용 초기화)">🗑 새 대화</button>
+          <div class="panel-title-group">
+            <span class="panel-kicker">ASSIST</span>
+            <span class="panel-title">AI 코파일럿</span>
+          </div>
+          <div class="panel-actions">
+            <span id="selInfo" class="meta">선택 없음</span>
+            <button id="newChatBtn" class="btn ghost" title="새 대화 열기 (대화 내용 초기화)">새 대화</button>
+          </div>
         </div>
         <div class="provider-row">
-          <label for="providerSelect">모델</label>
+          <label for="providerSelect">AI 모델</label>
           <select id="providerSelect">
             <option value="claude">Claude Code</option>
             <option value="codex">Codex (OpenAI)</option>
@@ -56,7 +102,7 @@
             type="button"
             class="btn ghost attach-btn"
             title="파일 첨부 (이미지·문서 등)"
-          >📎</button>
+          >첨부</button>
           <textarea
             id="chatText"
             rows="2"
@@ -70,8 +116,12 @@
     <div id="modal" class="modal hidden">
       <div class="modal-card">
         <div class="modal-head">
-          <b>파일 열기</b>
+          <b>HWP/HWPX 가져오기</b>
           <button id="modalClose" class="btn ghost">✕</button>
+        </div>
+        <div class="import-note">
+          <strong>기존 한글 문서를 작업 공간으로 가져옵니다</strong>
+          <span>HWP · HWPX 지원 · 원본 파일은 그대로 보존됩니다</span>
         </div>
         <div class="modal-path">
           <button id="upBtn" class="btn ghost">⬆</button>

@@ -13,6 +13,7 @@ import threading
 from pathlib import Path
 
 import pytest
+from master_of_hwp_studio import server as studio_server_module
 from master_of_hwp_studio.server import run as run_studio_server
 
 SAMPLES_DIR = Path(__file__).resolve().parents[2] / "samples" / "public-official"
@@ -103,6 +104,45 @@ def test_api_open_then_structure(studio_server: tuple[str, int]) -> None:
     assert data["sections_count"] == 1
     assert data["paragraph_count"] > 0
     assert data["table_count"] >= 1
+
+
+@pytest.mark.skipif(not HWPX_SAMPLE.exists(), reason="HWPX sample missing")
+def test_api_lists_and_opens_builtin_templates(studio_server: tuple[str, int]) -> None:
+    host, port = studio_server
+    payload = _post_json(host, port, "/api/templates/list", {})
+    assert payload["ok"] is True
+    templates = payload["data"]["templates"]
+    builtins = [item for item in templates if item.get("builtin") is True]
+    builtin_ids = {item["id"] for item in builtins}
+    assert builtin_ids == {
+        "builtin-press-release",
+        "builtin-business-plan",
+        "builtin-ai-rfp",
+    }
+    assert all(item["category"] in {"official", "work"} for item in builtins)
+    for item in builtins:
+        template_path = Path(item["path"])
+        assert template_path.is_file()
+        assert item["size"] == template_path.stat().st_size
+        open_resp = _post_json(host, port, "/api/open", {"path": str(template_path)})
+        assert open_resp["ok"] is True
+        assert open_resp["data"]["format"] in {"hwp", "hwpx"}
+        assert open_resp["data"]["size"] == template_path.stat().st_size
+
+
+def test_api_marks_provider_fallback(studio_server: tuple[str, int], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(studio_server_module, "_build_provider", lambda _provider: None)
+    host, port = studio_server
+    response = _post_json(
+        host,
+        port,
+        "/api/ai/preview",
+        {"provider": "claude", "instruction": "행사 안내문을 작성해줘", "task_type": "insert"},
+    )
+    assert response["ok"] is True
+    data = response["data"]
+    assert data["fallback"] is True
+    assert data["generation_mode"] == "fallback"
 
 
 @pytest.mark.skipif(not HWPX_SAMPLE.exists(), reason="HWPX sample missing")

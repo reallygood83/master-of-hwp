@@ -73,6 +73,30 @@ _registry = _DocumentRegistry()
 # ---------- Template library --------------------------------------------------
 
 TEMPLATE_DIR = Path.home() / ".mohwp" / "templates"
+BUILTIN_TEMPLATE_ROOT = Path(__file__).resolve().parent / "rhwp_editor" / "samples"
+BUILTIN_TEMPLATE_DEFINITIONS = (
+    {
+        "id": "builtin-press-release",
+        "name": "정부 보도자료",
+        "description": "보도시점·제목·담당자·본문 구성을 갖춘 공공기관 보도자료 양식",
+        "category": "official",
+        "filename": "table-vpos-01.hwpx",
+    },
+    {
+        "id": "builtin-business-plan",
+        "name": "사업수행계획서",
+        "description": "사업 개요·목적·기간·수행 내용을 정리하는 실무 계획서 양식",
+        "category": "work",
+        "filename": "biz_plan.hwp",
+    },
+    {
+        "id": "builtin-ai-rfp",
+        "name": "생성형 AI 서비스 제안요청서",
+        "description": "생성형 AI 서비스 도입 사업의 요구사항과 제안 범위를 정리한 RFP 양식",
+        "category": "work",
+        "filename": "kps-ai.hwp",
+    },
+)
 
 
 def _templates_dir() -> Path:
@@ -278,6 +302,7 @@ def _handle_open(body: dict[str, Any]) -> dict[str, Any]:
             "document_id": document_id,
             "path": str(session.path),
             "format": session.doc.source_format.value,
+            "size": session.doc.byte_size,
         },
     }
 
@@ -421,7 +446,7 @@ def _handle_ai_preview(body: dict[str, Any]) -> dict[str, Any]:
                 },
             }
 
-    new_content = _generate_edit_content(
+    new_content, used_fallback = _generate_edit_content(
         provider_key=provider_key,
         task_type=task_type if target_text else "insert",
         original=target_text,
@@ -437,6 +462,8 @@ def _handle_ai_preview(body: dict[str, Any]) -> dict[str, Any]:
             "original": target_text,
             "provider": provider_key,
             "blank_mode": not bool(document_id),
+            "fallback": used_fallback,
+            "generation_mode": "fallback" if used_fallback else "ai",
         },
     }
 
@@ -475,7 +502,7 @@ def _handle_ai_preview_selection(body: dict[str, Any]) -> dict[str, Any]:
                 },
             }
 
-    new_content = _generate_edit_content(
+    new_content, used_fallback = _generate_edit_content(
         provider_key=provider_key,
         task_type=task_type,
         original=selected_text,
@@ -490,6 +517,8 @@ def _handle_ai_preview_selection(body: dict[str, Any]) -> dict[str, Any]:
             "content": new_content,
             "original": selected_text,
             "provider": provider_key,
+            "fallback": used_fallback,
+            "generation_mode": "fallback" if used_fallback else "ai",
         },
     }
 
@@ -590,7 +619,7 @@ def _generate_edit_content(
     original: str,
     instruction: str,
     attachments: list[str] | None = None,
-) -> str:
+) -> tuple[str, bool]:
     """Return new paragraph text using the selected provider, or a
     deterministic rule-based fallback if no API key / provider is available.
     """
@@ -617,10 +646,10 @@ def _generate_edit_content(
                 # Provider doesn't accept 'attachments' — retry without.
                 result = provider.complete(system_prompt, user_prompt, max_tokens=800)
             if result:
-                return result.strip().strip('"').strip("'")
+                return result.strip().strip('"').strip("'"), False
         except Exception:  # noqa: BLE001 — fall back to rule-based below
             pass
-    return _rule_based_edit(task_type, original, instruction)
+    return _rule_based_edit(task_type, original, instruction), True
 
 
 def _generate_table_content(
@@ -824,6 +853,23 @@ def _handle_templates_list(body: dict[str, Any]) -> dict[str, Any]:
     """Return all saved templates, newest first."""
     del body
     items = []
+    for template in BUILTIN_TEMPLATE_DEFINITIONS:
+        file_path = BUILTIN_TEMPLATE_ROOT / template["filename"]
+        if not file_path.is_file():
+            continue
+        items.append(
+            {
+                "id": template["id"],
+                "name": template["name"],
+                "description": template["description"],
+                "created_at": "",
+                "original_filename": template["filename"],
+                "path": str(file_path),
+                "builtin": True,
+                "category": template["category"],
+                "size": file_path.stat().st_size,
+            }
+        )
     for meta_path in sorted(
         _templates_dir().glob("*.json"),
         key=lambda p: p.stat().st_mtime,
@@ -844,6 +890,9 @@ def _handle_templates_list(body: dict[str, Any]) -> dict[str, Any]:
                 "created_at": meta.get("created_at", ""),
                 "original_filename": meta.get("original_filename", ""),
                 "path": str(file_path),
+                "builtin": False,
+                "category": "custom",
+                "size": file_path.stat().st_size,
             }
         )
     return {"ok": True, "data": {"templates": items}}

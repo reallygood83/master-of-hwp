@@ -27,6 +27,7 @@ const $ = (id) => document.getElementById(id);
 const els = {
   fileName: $('fileName'),
   statusDot: $('statusDot'),
+  statusText: $('statusText'),
   openBtn: $('openBtn'),
   saveBtn: $('saveBtn'),
   providerSelect: $('providerSelect'),
@@ -74,11 +75,13 @@ async function getStatus() {
     els.statusDot.classList.toggle('on', ready);
     els.statusDot.classList.toggle('off', !ready);
     els.statusDot.title = ready ? '서버 준비 완료' : '서버 연결됨 (읽기 엔진 부분 지원)';
+    if (els.statusText) els.statusText.textContent = ready ? '로컬 서버 준비됨' : '읽기 엔진 연결됨';
     return true;
   } catch {
     els.statusDot.classList.remove('on');
     els.statusDot.classList.add('off');
     els.statusDot.title = '서버 응답 없음';
+    if (els.statusText) els.statusText.textContent = '연결 대기';
     return false;
   }
 }
@@ -86,12 +89,22 @@ async function getStatus() {
 function showEmptyChat() {
   els.chatLog.innerHTML = `
     <div class="chat-empty">
-      자연어로 문서를 수정해 보세요.
-      <span class="ex">예: "드래그한 부분을 공식 문서체로 바꿔줘"</span>
-      <span class="ex">예: "선택한 부분을 요약해줘"</span>
-      <span class="ex">예: "문단 5 뒤에 결론 추가해줘" · "저장"</span>
+      <div class="empty-mark" aria-hidden="true">AI</div>
+      <strong class="empty-title">문서 작업을 도와드릴게요</strong>
+      <p class="empty-sub">문단을 선택하거나 아래 예시를 눌러 시작하세요.</p>
+      <div class="quick-prompts" aria-label="빠른 작업 예시">
+        <button type="button" class="quick-prompt" data-prompt="선택한 부분을 공식 문서체로 바꿔줘">공식 문서체로</button>
+        <button type="button" class="quick-prompt" data-prompt="선택한 부분을 한 줄로 요약해줘">한 줄로 요약</button>
+        <button type="button" class="quick-prompt" data-prompt="문단 5 뒤에 결론을 추가해줘">결론 추가</button>
+      </div>
     </div>
   `;
+  els.chatLog.querySelectorAll('.quick-prompt').forEach((button) => {
+    button.addEventListener('click', () => {
+      els.chatText.value = button.dataset.prompt || '';
+      els.chatText.focus();
+    });
+  });
 }
 
 function addBubble(role, text) {
@@ -115,24 +128,62 @@ function renderTablePreviewHtml(table) {
 
 function addPreviewCard(preview) {
   const providerLabel = preview.provider || currentProvider();
-  const label = preview.selection ? '선택 영역' : `문단 ${preview.paragraph_index}`;
+  const isFallback = preview.fallback === true || preview.generation_mode === 'fallback';
+  const targetLabel = preview.selection
+    ? '선택 영역'
+    : Number.isInteger(preview.paragraph_index)
+      ? `문단 ${preview.paragraph_index + 1}`
+      : '새 문서';
   const isTable = preview.content_type === 'table' && preview.table;
-  const typeChip = isTable ? ' · <span class="type-chip">표</span>' : '';
+  const outputText = isFallback
+    ? ''
+    : isTable
+    ? preview.table.cells.map((row) => row.join('\t')).join('\n')
+    : String(preview.content || '');
+  const originalText = String(preview.original || '').trim();
+  const outputChars = [...outputText].length;
+  const originalChars = [...originalText].length;
   const card = document.createElement('div');
-  card.className = 'preview-card';
-  const bodyHtml = isTable
+  card.className = `preview-card${isFallback ? ' result-unavailable' : ''}`;
+  const bodyHtml = isFallback
+    ? '<div class="result-unavailable-message">AI 응답을 만들지 못했습니다.<br>AI 모델을 연결한 뒤 다시 시도하세요.</div>'
+    : isTable
     ? renderTablePreviewHtml(preview.table)
     : escapeHtml(preview.content || '');
+  const originalHtml = originalText
+    ? `
+      <details class="original-details">
+        <summary>원문 보기 · ${originalChars}자</summary>
+        <div class="original-content">${escapeHtml(originalText)}</div>
+      </details>
+    `
+    : '<div class="result-origin">새 초안 · 원문 없음</div>';
+  const resultLabel = isFallback ? 'AI 결과 없음' : `AI 결과 · ${outputChars}자`;
+  const replaceLabel = isFallback ? 'AI 연결 후 반영' : '문서에 반영';
+  const cursorInsertLabel = isFallback ? 'AI 연결 후 삽입' : '커서에 삽입';
   card.innerHTML = `
-    <div class="card-head">
-      <div class="title">${escapeHtml(preview.title || 'AI 제안')} · ${label} · ${escapeHtml(providerLabel)}${typeChip}</div>
-      <div class="card-actions">
-        <button class="chip-btn copy-btn" title="클립보드로 복사">📋 복사</button>
-        <button class="chip-btn replace-btn" title="선택 영역을 이 내용으로 교체">🔄 대치</button>
-        <button class="chip-btn cursor-insert-btn" title="커서 위치에 이 내용을 삽입 (기존 내용 유지)">➕ 커서 삽입</button>
+    <div class="card-head result-head">
+      <div class="result-heading">
+        <span class="result-kicker">AI RESULT</span>
+        <span class="title">${escapeHtml(preview.title || '문서 결과')}</span>
       </div>
+      <span class="result-state ${isFallback ? 'unavailable' : 'draft'}">${isFallback ? 'AI 연결 필요' : '검토 필요'}</span>
     </div>
-    <div class="content ${isTable ? 'content-table' : ''}">${bodyHtml}</div>
+    <div class="result-meta">
+      <span class="meta-chip">대상 · ${escapeHtml(targetLabel)}</span>
+      <span class="meta-chip">형식 · ${isTable ? '표' : '본문'}</span>
+      <span class="meta-chip">생성 · ${escapeHtml(providerLabel)}</span>
+    </div>
+    ${originalHtml}
+    <div class="result-output">
+      <div class="result-label">${resultLabel}</div>
+      <div class="content ${isTable ? 'content-table' : ''}">${bodyHtml}</div>
+    </div>
+    <div class="row result-actions">
+      <button class="chip-btn replace-btn insert-btn" title="대상 문서에 AI 결과를 반영"${isFallback ? ' disabled' : ''}>${replaceLabel}</button>
+      <button class="chip-btn cursor-insert-btn" title="커서 위치에 결과를 삽입"${isFallback ? ' disabled' : ''}>${cursorInsertLabel}</button>
+      <button class="chip-btn copy-btn" title="AI 결과를 클립보드로 복사"${isFallback ? ' disabled' : ''}>결과 복사</button>
+    </div>
     <div class="row tertiary">
       <button class="btn link cancel-btn">닫기</button>
     </div>
@@ -143,16 +194,21 @@ function addPreviewCard(preview) {
   const copyBtn = card.querySelector('.copy-btn');
   const replaceBtn = card.querySelector('.replace-btn');
   const cursorInsertBtn = card.querySelector('.cursor-insert-btn');
+  const resultState = card.querySelector('.result-state');
+
+  function setResultState(label, stateClass) {
+    resultState.textContent = label;
+    resultState.className = `result-state ${stateClass}`;
+    card.classList.toggle('is-applied', stateClass === 'applied');
+  }
 
   copyBtn.addEventListener('click', async () => {
     try {
-      const textPayload = isTable
-        ? preview.table.cells.map((row) => row.join('\t')).join('\n')
-        : (preview.content || '');
-      await navigator.clipboard.writeText(textPayload);
+      await navigator.clipboard.writeText(outputText);
       const orig = copyBtn.textContent;
       copyBtn.textContent = '✓ 복사됨';
       copyBtn.disabled = true;
+      if (!card.classList.contains('is-applied')) setResultState('복사됨', 'copied');
       setTimeout(() => { copyBtn.textContent = orig; copyBtn.disabled = false; }, 1500);
     } catch (err) {
       addBubble('error', `복사 실패: ${err.message}`);
@@ -164,17 +220,19 @@ function addPreviewCard(preview) {
   replaceBtn.addEventListener('click', async () => {
     replaceBtn.disabled = true;
     const origLabel = replaceBtn.textContent;
-    replaceBtn.textContent = '대치 중...';
+    replaceBtn.textContent = '반영 중…';
     try {
       await applyEditToEditor(preview, { mode: 'replace', isTable });
       state.saved = false;
       els.saveBtn.disabled = false;
       document.getElementById('saveAsBtn').disabled = false;
-      addBubble('system', `✓ ${preview.selection ? '선택 영역' : `문단 ${preview.paragraph_index}`} 대치 완료`);
-      replaceBtn.textContent = '✓ 대치됨';
+      addBubble('system', `✓ ${targetLabel}에 AI 결과를 반영했습니다.`);
+      replaceBtn.textContent = '✓ 반영됨';
+      setResultState('문서에 반영됨', 'applied');
       await reloadDocument();
     } catch (err) {
       addBubble('error', `대치 실패: ${err.message || err}`);
+      setResultState('반영 실패', 'error');
       replaceBtn.textContent = origLabel;
       replaceBtn.disabled = false;
     }
@@ -184,17 +242,19 @@ function addPreviewCard(preview) {
   cursorInsertBtn.addEventListener('click', async () => {
     cursorInsertBtn.disabled = true;
     const origLabel = cursorInsertBtn.textContent;
-    cursorInsertBtn.textContent = '삽입 중...';
+    cursorInsertBtn.textContent = '삽입 중…';
     try {
       await applyEditToEditor(preview, { mode: 'cursor-insert', isTable });
       state.saved = false;
       els.saveBtn.disabled = false;
       document.getElementById('saveAsBtn').disabled = false;
-      addBubble('system', '✓ 커서 위치에 삽입 완료');
+      addBubble('system', '✓ 커서 위치에 AI 결과를 삽입했습니다.');
       cursorInsertBtn.textContent = '✓ 삽입됨';
+      setResultState('커서에 삽입됨', 'applied');
       await reloadDocument();
     } catch (err) {
       addBubble('error', `삽입 실패: ${err.message || err}`);
+      setResultState('삽입 실패', 'error');
       cursorInsertBtn.textContent = origLabel;
       cursorInsertBtn.disabled = false;
     }
@@ -273,6 +333,7 @@ async function applyEditToEditor(preview, { mode, isTable }) {
     // 에디터에 문서가 있는지 확인
     let editorCursor = null;
     let editorSelection = null;
+    let editorPageCount = null;
     try {
       editorSelection = await sendEditorRequest('getSelection');
     } catch {
@@ -283,7 +344,14 @@ async function applyEditToEditor(preview, { mode, isTable }) {
     } catch {
       /* ignore */
     }
-    const hasEditorDoc = !!(editorCursor || editorSelection?.start);
+    try {
+      editorPageCount = Number(await sendEditorRequest('pageCount'));
+    } catch {
+      /* ignore */
+    }
+    const hasEditorDoc = editorPageCount !== null
+      ? Number.isFinite(editorPageCount) && editorPageCount > 0
+      : !!(editorCursor || editorSelection?.start);
 
     if (!hasEditorDoc) {
       // 진짜 빈 상태 — 새 문서 생성
@@ -633,7 +701,13 @@ async function openDocumentByPath(path) {
   els.saveBtn.disabled = false;
       document.getElementById('saveAsBtn').disabled = false;
   els.saveBtn.dataset.outputPath = suggestOutputPath(state.path);
-  addBubble('system', `✓ ${els.fileName.textContent} 열림`);
+  const format = String(res.data.format || path.split('.').pop() || '').toUpperCase();
+  const size = Number(res.data.size);
+  const sizeLabel = Number.isFinite(size) && size > 0
+    ? `${size.toLocaleString('ko-KR')}바이트`
+    : '';
+  const importMeta = [format, sizeLabel].filter(Boolean).join(' · ');
+  addBubble('system', `✓ ${els.fileName.textContent} 열림${importMeta ? ` · ${importMeta}` : ''}`);
 
   if (state.editorReady) {
     try {
@@ -1100,23 +1174,34 @@ async function renderTemplates() {
     const row = document.createElement('div');
     row.className = 'template-item';
     const extHint = (t.original_filename || t.path || '').toLowerCase().endsWith('.hwpx') ? 'HWPX' : 'HWP';
+    const categoryLabel = t.category === 'official'
+      ? '공문서'
+      : t.category === 'work'
+        ? '업무'
+        : '내 템플릿';
+    const builtin = t.builtin === true;
+    const metaParts = [categoryLabel, extHint, t.original_filename].filter(Boolean);
     row.innerHTML = `
       <div class="icon">📋</div>
       <div class="meta">
-        <div class="tname">${escapeHtml(t.name)}</div>
+        <div class="tname-line">
+          <div class="tname">${escapeHtml(t.name)}</div>
+          ${builtin ? '<span class="template-badge">기본 제공</span>' : ''}
+        </div>
         ${t.description ? `<div class="tdesc">${escapeHtml(t.description)}</div>` : ''}
-        <div class="tmeta">${formatTemplateDate(t.created_at)} · ${extHint}${t.original_filename ? ' · ' + escapeHtml(t.original_filename) : ''}</div>
+        <div class="tmeta">${formatTemplateDate(t.created_at)}${formatTemplateDate(t.created_at) ? ' · ' : ''}${metaParts.map(escapeHtml).join(' · ')}</div>
       </div>
       <div class="tactions">
         <button class="chip-btn load-t" title="이 템플릿 불러오기">📂 불러오기</button>
-        <button class="chip-btn delete-t" title="삭제">🗑</button>
+        ${builtin ? '' : '<button class="chip-btn delete-t" title="삭제">🗑</button>'}
       </div>
     `;
     row.querySelector('.load-t').addEventListener('click', async () => {
       templatesModal.classList.add('hidden');
       await openDocumentByPath(t.path);
     });
-    row.querySelector('.delete-t').addEventListener('click', async (ev) => {
+    const deleteBtn = row.querySelector('.delete-t');
+    deleteBtn?.addEventListener('click', async (ev) => {
       ev.stopPropagation();
       if (!window.confirm(`'${t.name}' 템플릿을 삭제할까요?`)) return;
       const res = await api('/api/templates/delete', { id: t.id });

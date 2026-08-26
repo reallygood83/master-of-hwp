@@ -36,3 +36,11 @@ def test_mcp_open_document_tool() -> None:
 def test_web_assets_bundled() -> None:
     index = resources.files("master_of_hwp_studio.web").joinpath("index.html")
     assert index.read_text(encoding="utf-8").startswith("<!doctype html>")
+
+
+def test_builtin_template_assets_bundled() -> None:
+    for filename in ("table-vpos-01.hwpx", "biz_plan.hwp", "kps-ai.hwp"):
+        asset = resources.files("master_of_hwp_studio").joinpath(
+            "rhwp_editor", "samples", filename
+        )
+        assert asset.is_file()
